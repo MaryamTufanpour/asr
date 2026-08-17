@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ASR — Pipeline Demo (Synthetic Data)</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#14171c; --panel:#1b1f27; --panel-2:#20242e; --border:#2a2f3a;
+    --text:#ecedf0; --text-muted:#9098a8; --speech:#f0a83c; --ok:#5dcaa5;
+    --radius:10px;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  body{
+    background:var(--bg); color:var(--text); font-family:'Inter', sans-serif;
+    padding:40px 20px; display:flex; justify-content:center;
+  }
+  .wrap{max-width:880px; width:100%;}
+  h1{font-family:'Space Grotesk', sans-serif; font-size:22px; font-weight:600; margin-bottom:6px;}
+  .note{color:var(--text-muted); font-size:13.5px; margin-bottom:28px; max-width:580px;}
+  .note strong{color:var(--text); font-weight:500;}
+  .stage-track{display:flex; gap:8px; margin-bottom:28px; flex-wrap:wrap;}
+  .stage-pill{
+    font-family:'JetBrains Mono', monospace; font-size:12px; padding:6px 12px;
+    border-radius:20px; border:1px solid var(--border); color:var(--text-muted);
+    transition:all .2s ease;
+  }
+  .stage-pill.active{border-color:var(--speech); color:var(--speech); background:rgba(240,168,60,0.08);}
+  .stage-pill.done{color:var(--text);}
+  .stage-arrow{color:var(--border); align-self:center; font-size:12px;}
+
+  .prompt-box{
+    background:var(--panel-2); border:1px solid var(--border); border-radius:8px;
+    padding:12px 16px; margin-bottom:20px; font-family:'JetBrains Mono', monospace;
+    font-size:13px; color:var(--text-muted);
+  }
+  .prompt-box span{color:var(--speech);}
+
+  .panel{
+    background:var(--panel); border:1px solid var(--border); border-radius:var(--radius);
+    padding:20px; margin-bottom:20px;
+  }
+  .panel h2{font-family:'JetBrains Mono', monospace; font-size:12px; text-transform:uppercase;
+    letter-spacing:0.05em; color:var(--text-muted); margin-bottom:16px; font-weight:400;}
+
+  .waveform{display:flex; align-items:center; gap:3px; height:90px; justify-content:center;}
+  .waveform .bar{
+    width:5px; background:var(--border); border-radius:3px; transition:background .3s ease;
+  }
+  .waveform.live .bar{background:var(--speech); animation:wave 1s ease-in-out infinite;}
+
+  @keyframes wave{
+    0%,100%{ transform:scaleY(0.4); }
+    50%{ transform:scaleY(1); }
+  }
+
+  .transcript{
+    font-family:'JetBrains Mono', monospace; font-size:16px; line-height:1.8; min-height:60px;
+    color:var(--text-muted);
+  }
+  .transcript .word{opacity:0; transition:opacity .25s ease; color:var(--text);}
+  .transcript .word.show{opacity:1;}
+
+  .status-row{display:flex; gap:10px; align-items:center; margin-top:16px;}
+  .badge{
+    font-family:'JetBrains Mono', monospace; font-size:12px; padding:6px 12px;
+    border-radius:20px; border:1px solid var(--border); color:var(--text-muted);
+    opacity:0; transition:opacity .3s ease;
+  }
+  .badge.show{opacity:1;}
+  .badge.pass{border-color:var(--ok); color:var(--ok);}
+
+  .controls{display:flex; gap:10px; margin-top:8px;}
+  button{
+    font-family:'JetBrains Mono', monospace; font-size:13px; padding:10px 18px;
+    border-radius:8px; border:1px solid var(--border); background:transparent; color:var(--text);
+    cursor:pointer; transition:border-color .15s ease;
+  }
+  button:hover{border-color:var(--text-muted);}
+  button.primary{background:var(--speech); color:#412402; border-color:var(--speech); font-weight:500;}
+  button:disabled{opacity:0.4; cursor:default;}
+  .disclaimer{
+    margin-top:20px; font-size:11.5px; color:var(--text-muted); font-family:'JetBrains Mono', monospace;
+    border-top:1px solid var(--border); padding-top:14px;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>ASR + active liveness — pipeline walkthrough</h1>
+  <p class="note">Interactive walkthrough of the audio capture &rarr; preprocessing &rarr; transcription &rarr; active-liveness match flow. <strong>Waveform and transcript are synthetic placeholders — no real audio or personal data.</strong></p>
+
+  <div class="prompt-box">Prompted phrase: <span id="promptPhrase">"BLUE OCEAN SEVEN"</span></div>
+
+  <div class="stage-track" id="stageTrack"></div>
+
+  <div class="panel">
+    <h2>Audio input</h2>
+    <div class="waveform" id="waveform"></div>
+  </div>
+
+  <div class="panel">
+    <h2>Transcription</h2>
+    <div class="transcript" id="transcript"></div>
+    <div class="status-row">
+      <span class="badge" id="matchBadge">phrase match: pending</span>
+      <span class="badge" id="livenessBadge">active liveness: pending</span>
+    </div>
+  </div>
+
+  <div class="controls">
+    <button class="primary" id="runBtn">Run demo</button>
+    <button id="resetBtn">Reset</button>
+  </div>
+
+  <div class="disclaimer">Synthetic example for illustration only. No real audio, personal data, or production model output is used.</div>
+</div>
+
+<script>
+  var stages = ['capture', 'preprocess', 'infer', 'transcript', 'match', 'liveness'];
+  var labels = {capture:'capture', preprocess:'preprocess', infer:'inference', transcript:'transcript', match:'phrase match', liveness:'liveness signal'};
+  var track = document.getElementById('stageTrack');
+
+  stages.forEach(function(s, i){
+    var pill = document.createElement('span');
+    pill.className = 'stage-pill';
+    pill.id = 'pill-' + s;
+    pill.textContent = labels[s];
+    track.appendChild(pill);
+    if(i < stages.length - 1){
+      var arrow = document.createElement('span');
+      arrow.className = 'stage-arrow';
+      arrow.textContent = '\u2192';
+      track.appendChild(arrow);
+    }
+  });
+
+  var waveform = document.getElementById('waveform');
+  var barCount = 48;
+  for(var i=0;i<barCount;i++){
+    var bar = document.createElement('div');
+    bar.className = 'bar';
+    var h = 10 + Math.round(Math.sin(i*0.5)*18 + Math.random()*14 + 18);
+    bar.style.height = h + 'px';
+    bar.style.animationDelay = (i*0.03) + 's';
+    waveform.appendChild(bar);
+  }
+
+  var words = ['BLUE', 'OCEAN', 'SEVEN'];
+  var transcriptEl = document.getElementById('transcript');
+  words.forEach(function(w, i){
+    var span = document.createElement('span');
+    span.className = 'word';
+    span.id = 'w-' + i;
+    span.textContent = w + (i < words.length - 1 ? ' ' : '');
+    transcriptEl.appendChild(span);
+  });
+
+  var runBtn = document.getElementById('runBtn');
+  var resetBtn = document.getElementById('resetBtn');
+  var matchBadge = document.getElementById('matchBadge');
+  var livenessBadge = document.getElementById('livenessBadge');
+  var running = false;
+
+  function setActive(stage){
+    stages.forEach(function(s){
+      var el = document.getElementById('pill-' + s);
+      el.classList.remove('active');
+      if(s === stage) el.classList.add('active');
+    });
+  }
+  function markDone(stage){
+    document.getElementById('pill-' + stage).classList.add('done');
+  }
+
+  function reset(){
+    waveform.classList.remove('live');
+    words.forEach(function(w, i){
+      document.getElementById('w-' + i).classList.remove('show');
+    });
+    matchBadge.classList.remove('show','pass');
+    matchBadge.textContent = 'phrase match: pending';
+    livenessBadge.classList.remove('show','pass');
+    livenessBadge.textContent = 'active liveness: pending';
+    stages.forEach(function(s){
+      var el = document.getElementById('pill-' + s);
+      el.classList.remove('active','done');
+    });
+    running = false;
+    runBtn.disabled = false;
+  }
+
+  function wait(ms){ return new Promise(function(res){ setTimeout(res, ms); }); }
+
+  async function run(){
+    if(running) return;
+    reset();
+    running = true;
+    runBtn.disabled = true;
+
+    setActive('capture');
+    waveform.classList.add('live');
+    await wait(700);
+    markDone('capture');
+
+    setActive('preprocess');
+    await wait(600);
+    markDone('preprocess');
+
+    setActive('infer');
+    await wait(700);
+    markDone('infer');
+    waveform.classList.remove('live');
+
+    setActive('transcript');
+    for(var i=0;i<words.length;i++){
+      document.getElementById('w-' + i).classList.add('show');
+      await wait(260);
+    }
+    await wait(200);
+    markDone('transcript');
+
+    setActive('match');
+    matchBadge.textContent = 'phrase match: confirmed';
+    matchBadge.classList.add('show','pass');
+    await wait(500);
+    markDone('match');
+
+    setActive('liveness');
+    livenessBadge.textContent = 'active liveness: pass';
+    livenessBadge.classList.add('show','pass');
+    await wait(300);
+    markDone('liveness');
+
+    running = false;
+    runBtn.disabled = false;
+  }
+
+  runBtn.addEventListener('click', run);
+  resetBtn.addEventListener('click', reset);
+</script>
+</body>
+</html>
