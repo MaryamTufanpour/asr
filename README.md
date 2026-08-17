@@ -57,7 +57,7 @@ Neither direction was accurate or fast enough to ship, and that's a useful resul
 
 ## Tech Stack
 
-`Python` · `PyTorch` · `Hugging Face Transformers` · `PEFT` · `Wav2Vec2 / MMS` · `Common Voice` · `gRPC` · `Docker`
+`Python` · `PyTorch` · `Hugging Face Transformers` · `PEFT` · `Wav2Vec2 / MMS` · `Whisper` ·`Common Voice` · `gRPC` · `Docker`
 
 
 ## Demo
